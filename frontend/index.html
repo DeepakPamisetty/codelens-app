@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodeLens — AI Code Reviewer</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0b0c10;--s1:#12141a;--s2:#191c24;--s3:#20232e;
+  --border:rgba(255,255,255,0.06);--border2:rgba(255,255,255,0.11);
+  --text:#dde1ee;--muted:#6b718a;
+  --accent:#6c63ff;--accent-lt:#9b94ff;
+  --green:#43d98e;--amber:#f5a623;--red:#f05b5b;--blue:#4da6ff;
+  --mono:'IBM Plex Mono',monospace;--sans:'Syne',sans-serif;--r:10px;
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;overflow:hidden;display:flex;flex-direction:column}
+
+/* ── APP ── */
+.app{display:flex;height:100vh;overflow:hidden}
+.sidebar{width:230px;flex-shrink:0;background:var(--s1);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.panels{flex:1;display:flex;overflow:hidden}
+.left-panel{flex:1;display:flex;flex-direction:column;border-right:1px solid var(--border);overflow:hidden;min-width:0}
+.right-panel{width:410px;flex-shrink:0;display:flex;flex-direction:column;overflow:hidden}
+
+/* ── TOPBAR ── */
+.topbar{height:48px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 14px;gap:10px;flex-shrink:0;background:var(--s1)}
+.logo{font-weight:700;font-size:16px;display:flex;align-items:center;gap:9px;white-space:nowrap;letter-spacing:-0.3px}
+.logo-icon{width:28px;height:28px;background:var(--accent);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px}
+.logo span{color:var(--accent-lt)}
+select{background:var(--s2);border:1px solid var(--border2);color:var(--text);font-family:var(--mono);font-size:12px;padding:5px 10px;border-radius:6px;cursor:pointer;outline:none}
+select option{background:var(--s2)}
+.btn{padding:6px 14px;border-radius:7px;border:none;font-family:var(--sans);font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .12s;white-space:nowrap}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover:not(:disabled){background:var(--accent-lt)}
+.btn-primary:disabled{opacity:.45;cursor:not-allowed}
+.btn-ghost{background:transparent;color:var(--muted);border:1px solid var(--border2)}
+.btn-ghost:hover{color:var(--text);background:var(--s2)}
+.spacer{flex:1}
+.disc-pill{background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.22);color:#b8882a;font-size:11px;padding:4px 9px;border-radius:20px;white-space:nowrap}
+
+/* ── SIDEBAR ── */
+.sidebar-head{padding:10px 12px 8px;font-size:10px;font-weight:600;letter-spacing:1.2px;color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--border);flex-shrink:0}
+.hlist{flex:1;overflow-y:auto;padding:6px}
+.hlist::-webkit-scrollbar{width:3px}
+.hlist::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:4px}
+.hitem{padding:9px 10px;border-radius:8px;cursor:pointer;margin-bottom:3px;border:1px solid transparent;transition:all .12s}
+.hitem:hover{background:var(--s2);border-color:var(--border)}
+.hitem.active{background:rgba(108,99,255,.12);border-color:rgba(108,99,255,.3)}
+.hrow{display:flex;justify-content:space-between;align-items:center}
+.hlang{font-family:var(--mono);font-size:10px;color:var(--muted);text-transform:uppercase}
+.htitle{font-size:12px;color:var(--text);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hscore{font-family:var(--mono);font-size:11px;margin-top:1px}
+.hdate{font-size:10px;color:var(--muted);margin-top:1px}
+.hdel{background:transparent;border:none;color:var(--muted);cursor:pointer;padding:2px 5px;font-size:12px;border-radius:4px}
+.hdel:hover{color:var(--red)}
+.hempty{text-align:center;color:var(--muted);font-size:12px;padding:2rem 1rem;line-height:1.7}
+
+/* ── EDITOR TOPBAR ── */
+.etopbar{height:36px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 12px;flex-shrink:0;background:var(--s2)}
+.etab{display:flex;align-items:center;font-family:var(--mono);font-size:12px;color:var(--muted);padding:0 14px;height:36px;border-right:1px solid var(--border);cursor:pointer;border-bottom:2px solid transparent;transition:all .12s}
+.etab.active{color:var(--text);border-bottom-color:var(--accent)}
+.einfo{font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:auto}
+#ew{flex:1;position:relative;overflow:hidden}
+#em,#ef{position:absolute;inset:0}
+#ef{display:none}
+
+/* ── RIGHT TABS ── */
+.rtabs{display:flex;border-bottom:1px solid var(--border);background:var(--s1);flex-shrink:0}
+.rtab{flex:1;padding:9px 6px;text-align:center;font-size:12px;font-weight:500;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;transition:all .12s;white-space:nowrap}
+.rtab.active{color:var(--text);border-bottom-color:var(--accent)}
+.rtab:hover:not(.active){color:var(--text);background:var(--s2)}
+.rp{flex:1;overflow-y:auto;padding:14px;display:none}
+.rp.active{display:block}
+.rp::-webkit-scrollbar{width:3px}
+.rp::-webkit-scrollbar-thumb{background:rgba(255,255,255,.07)}
+
+/* ── SCORE ── */
+.sbanner{background:var(--s2);border-radius:var(--r);padding:13px 15px;margin-bottom:12px;display:flex;align-items:center;gap:14px}
+.snum{font-size:30px;font-weight:700;font-family:var(--mono);flex-shrink:0}
+.ssum{font-size:12px;color:var(--muted);line-height:1.5;flex:1}
+.sbar-w{height:3px;background:var(--s3);border-radius:4px;margin-top:6px}
+.sbar{height:3px;border-radius:4px;transition:width .6s}
+
+/* ── FILTERS ── */
+.fbar{display:flex;gap:5px;margin-bottom:11px;flex-wrap:wrap}
+.fbtn{font-size:11px;padding:3px 9px;border-radius:20px;border:1px solid var(--border2);background:transparent;color:var(--muted);cursor:pointer;font-family:var(--sans);transition:all .12s}
+.fbtn.active{background:rgba(108,99,255,.15);border-color:var(--accent);color:var(--accent-lt)}
+.fbtn:hover:not(.active){color:var(--text)}
+
+/* ── SECTION LABEL ── */
+.slbl{font-size:10px;font-weight:600;letter-spacing:1.1px;color:var(--muted);text-transform:uppercase;margin-bottom:9px;margin-top:13px;display:flex;align-items:center;gap:8px}
+.slbl::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* ── ISSUE CARD ── */
+.icard{background:var(--s2);border:1px solid var(--border);border-radius:var(--r);margin-bottom:7px;overflow:hidden}
+.icard:hover{border-color:var(--border2)}
+.ihead{display:flex;align-items:center;gap:9px;padding:10px 12px;cursor:pointer}
+.sdot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.sdot-high{background:var(--red)}.sdot-medium{background:var(--amber)}.sdot-low{background:var(--blue)}
+.itxt{flex:1;font-size:13px;font-weight:500}
+.tag{font-size:10px;padding:2px 6px;border-radius:4px;font-family:var(--mono);font-weight:500}
+.tag-high{background:rgba(240,91,91,.12);color:var(--red)}
+.tag-med{background:rgba(245,166,35,.12);color:var(--amber)}
+.tag-low{background:rgba(77,166,255,.12);color:var(--blue)}
+.tag-cat{background:rgba(108,99,255,.1);color:var(--accent-lt)}
+.tag-line{background:rgba(255,255,255,.05);color:var(--muted)}
+.chev{color:var(--muted);font-size:10px;flex-shrink:0;transition:all .15s}
+.ibody{display:none;border-top:1px solid var(--border);padding:11px 12px}
+.ibody.open{display:block}
+.idetail{font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:9px}
+
+/* ── DIFF BLOCKS ── */
+.dw{border-radius:7px;overflow:hidden;border:1px solid var(--border);margin-bottom:6px}
+.dlbl{font-size:10px;font-family:var(--mono);padding:4px 10px;display:flex;align-items:center;justify-content:space-between}
+.dw-b .dlbl{background:rgba(240,91,91,.09);color:#c57070;border-bottom:1px solid rgba(240,91,91,.12)}
+.dw-a .dlbl{background:rgba(67,217,142,.09);color:#5ecb8a;border-bottom:1px solid rgba(67,217,142,.12)}
+.dcode{padding:9px 12px;font-family:var(--mono);font-size:12px;line-height:1.7;color:var(--text);white-space:pre-wrap;word-break:break-all;background:var(--s1)}
+.cpbtn{font-size:10px;padding:3px 8px;border-radius:4px;background:rgba(108,99,255,.12);border:1px solid rgba(108,99,255,.2);color:var(--accent-lt);cursor:pointer;transition:all .12s}
+.cpbtn:hover{background:rgba(108,99,255,.22)}
+.cpbtn.ok{background:rgba(67,217,142,.12);border-color:rgba(67,217,142,.2);color:var(--green)}
+
+/* ── SUGGESTION ── */
+.sgcard{background:var(--s2);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--r);margin-bottom:7px;padding:11px 12px}
+.sgtitle{font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap}
+.sgdetail{font-size:12px;color:var(--muted);line-height:1.6}
+
+/* ── POSITIVES ── */
+.pchip{display:inline-flex;align-items:center;gap:5px;background:rgba(67,217,142,.08);border:1px solid rgba(67,217,142,.16);color:var(--green);font-size:12px;padding:4px 10px;border-radius:20px;margin:0 5px 5px 0}
+
+/* ── CHAT ── */
+#tab-chat{padding:0;display:none;flex-direction:column}
+#tab-chat.active{display:flex}
+.cmsgs{flex:1;overflow-y:auto;padding:13px;display:flex;flex-direction:column;gap:9px;min-height:0}
+.cmsgs::-webkit-scrollbar{width:3px}
+.cmsgs::-webkit-scrollbar-thumb{background:rgba(255,255,255,.07)}
+.cinput-row{padding:10px 12px;border-top:1px solid var(--border);display:flex;gap:7px;flex-shrink:0}
+.cinput{flex:1;background:var(--s2);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-family:var(--sans);font-size:13px;padding:8px 11px;resize:none;outline:none;height:38px}
+.cinput:focus{border-color:var(--accent)}
+.msg{max-width:90%;font-size:13px;line-height:1.6}
+.msg-u{align-self:flex-end;background:rgba(108,99,255,.18);border:1px solid rgba(108,99,255,.25);border-radius:11px 11px 3px 11px;padding:8px 12px}
+.msg-a{align-self:flex-start;background:var(--s2);border:1px solid var(--border);border-radius:11px 11px 11px 3px;padding:8px 12px}
+.msg-a code{background:var(--s3);border-radius:3px;padding:1px 5px;font-family:var(--mono);font-size:11px}
+.msg-a pre{background:var(--s1);border:1px solid var(--border);border-radius:6px;padding:9px 11px;font-family:var(--mono);font-size:11px;white-space:pre-wrap;margin:5px 0;overflow-x:auto}
+.cempty{color:var(--muted);font-size:13px;text-align:center;padding:2rem 1rem;line-height:1.8}
+.tdot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--muted);animation:blink 1.2s infinite;margin:0 2px}
+.tdot:nth-child(2){animation-delay:.2s}.tdot:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.2}40%{opacity:1}}
+
+/* ── EXPORT ── */
+.egrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.ecard{background:var(--s2);border:1px solid var(--border);border-radius:var(--r);padding:16px 12px;cursor:pointer;transition:all .12s;text-align:center}
+.ecard:hover{border-color:var(--accent);background:rgba(108,99,255,.07)}
+.eicon{font-size:22px;margin-bottom:7px}
+.elbl{font-size:13px;font-weight:600;margin-bottom:3px}
+.esub{font-size:11px;color:var(--muted)}
+.nbox{background:var(--s2);border:1px solid var(--border);border-radius:var(--r);padding:11px 13px;font-size:11px;color:var(--muted);line-height:1.7}
+
+/* ── MISC ── */
+.norev{color:var(--muted);font-size:13px;text-align:center;padding:3rem 1rem;line-height:1.8}
+.norev-i{font-size:2.5rem;margin-bottom:10px;opacity:.3}
+.spinner{width:14px;height:14px;border:2px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;animation:spin .65s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--s2);border:1px solid var(--border2);border-radius:8px;padding:9px 15px;font-size:13px;z-index:9999;display:none;box-shadow:0 4px 20px rgba(0,0,0,.4)}
+.smenu{position:relative}
+.sdd{position:absolute;top:110%;left:0;background:var(--s2);border:1px solid var(--border2);border-radius:var(--r);min-width:210px;z-index:100;display:none;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.sdd.open{display:block}
+.sopt{padding:9px 13px;cursor:pointer;font-size:12px;display:flex;align-items:center;gap:8px}
+.sopt:hover{background:var(--s3)}
+.sopt-sub{font-size:10px;color:var(--muted);display:block;margin-top:1px}
+</style>
+</head>
+<body style="flex-direction:column">
+
+<div id="serverBanner" style="display:none;background:#1a0c0c;border-bottom:1px solid rgba(240,91,91,0.25);padding:9px 16px;font-size:13px;color:#d07070;flex-shrink:0;align-items:center;gap:10px">
+  <span>⚠</span>
+  <span>Cannot reach the server at <strong style="color:#e07070">localhost:8000</strong>.
+  Run <code style="background:rgba(255,255,255,0.07);padding:1px 6px;border-radius:4px;font-family:var(--mono);font-size:12px">./start.sh</code> in your terminal, then <a href="javascript:location.reload()" style="color:#9b94ff">refresh</a>.</span>
+</div>
+
+<div class="app">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-head">History</div>
+    <div class="hlist" id="hlist">
+      <div class="hempty">No reviews yet.<br>Paste code &amp; click Review.</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <!-- Topbar -->
+    <div class="topbar">
+      <div class="logo"><div class="logo-icon">🔍</div>Code<span>Lens</span></div>
+      <select id="langSel">
+        <option value="python">Python</option>
+        <option value="javascript">JavaScript</option>
+        <option value="typescript">TypeScript</option>
+        <option value="go">Go</option>
+        <option value="rust">Rust</option>
+        <option value="java">Java</option>
+        <option value="cpp">C++</option>
+        <option value="sql">SQL</option>
+      </select>
+      <div class="smenu" id="smenu">
+        <button class="btn btn-ghost" onclick="toggleDD()">⚡ Samples ▾</button>
+        <div class="sdd" id="sdd">
+          <div class="sopt" onclick="loadS('py_bad')">🐍 Python — issues<span class="sopt-sub">SQL injection, bad loops</span></div>
+          <div class="sopt" onclick="loadS('py_ok')">🐍 Python — okay<span class="sopt-sub">unpythonic patterns</span></div>
+          <div class="sopt" onclick="loadS('js_bad')">🟨 JavaScript — issues<span class="sopt-sub">eval, async mistakes</span></div>
+          <div class="sopt" onclick="loadS('go_ok')">🐹 Go — clean<span class="sopt-sub">idiomatic Go</span></div>
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <div class="disc-pill">⚠ Not a security audit</div>
+      <button class="btn btn-ghost" onclick="clearAll()">✕ Clear</button>
+      <button class="btn btn-primary" id="rvBtn" onclick="runReview()">
+        <span id="bspin" style="display:none"><div class="spinner"></div></span>
+        <span id="blbl">▶ Review</span>
+      </button>
+    </div>
+
+    <div class="panels">
+      <!-- Editor -->
+      <div class="left-panel">
+        <div class="etopbar">
+          <div class="etab active" id="et-main" onclick="swET('main')">📄 snippet</div>
+          <div class="etab" id="et-fix" onclick="swET('fix')" style="display:none">✨ auto-fixed</div>
+          <span class="einfo" id="einfo">0 / 80 lines</span>
+        </div>
+        <div id="ew">
+          <div id="em"></div>
+          <div id="ef"></div>
+        </div>
+      </div>
+
+      <!-- Right panel -->
+      <div class="right-panel">
+        <div class="rtabs">
+          <div class="rtab active" data-t="review" onclick="swRT('review')">Review</div>
+          <div class="rtab" data-t="diff" onclick="swRT('diff')">Diff</div>
+          <div class="rtab" data-t="chat" onclick="swRT('chat')">Chat</div>
+          <div class="rtab" data-t="export" onclick="swRT('export')">Export</div>
+        </div>
+
+        <!-- Review tab -->
+        <div class="rp active" id="tab-review">
+          <div id="re" class="norev"><div class="norev-i">🔬</div>Paste code and click <strong>Review</strong>.</div>
+          <div id="rr" style="display:none">
+            <div class="sbanner">
+              <div class="snum" id="sn">—</div>
+              <div style="flex:1"><div class="ssum" id="ss"></div><div class="sbar-w"><div class="sbar" id="sb"></div></div></div>
+            </div>
+            <div id="pw" style="margin-bottom:10px"></div>
+            <div class="fbar">
+              <button class="fbtn active" data-f="all" onclick="apF('all')">All</button>
+              <button class="fbtn" data-f="high" onclick="apF('high')">🔴 High</button>
+              <button class="fbtn" data-f="medium" onclick="apF('medium')">🟡 Med</button>
+              <button class="fbtn" data-f="low" onclick="apF('low')">🔵 Low</button>
+              <button class="fbtn" data-f="security" onclick="apF('security')">🔒 Sec</button>
+              <button class="fbtn" data-f="performance" onclick="apF('performance')">⚡ Perf</button>
+            </div>
+            <div class="slbl">Issues</div>
+            <div id="il"></div>
+            <div class="slbl">Suggestions</div>
+            <div id="sl2"></div>
+          </div>
+        </div>
+
+        <!-- Diff tab -->
+        <div class="rp" id="tab-diff">
+          <div id="de" class="norev"><div class="norev-i">⚡</div>Run a review to see diffs.</div>
+          <div id="dc" style="display:none"></div>
+        </div>
+
+        <!-- Chat tab -->
+        <div class="rp" id="tab-chat">
+          <div class="cmsgs" id="cmsgs">
+            <div class="cempty">💬 Ask follow-up questions.<br><br><em>"Why is line 4 an issue?" · "Show me the best fix."</em></div>
+          </div>
+          <div class="cinput-row">
+            <textarea class="cinput" id="cinput" placeholder="Ask about the review…" onkeydown="ck(event)"></textarea>
+            <button class="btn btn-primary" id="csend" onclick="sendChat()">↑</button>
+          </div>
+        </div>
+
+        <!-- Export tab -->
+        <div class="rp" id="tab-export">
+          <div id="ee" class="norev"><div class="norev-i">📤</div>Run a review first, then export.</div>
+          <div id="ec" style="display:none">
+            <div class="slbl" style="margin-top:0">Download as</div>
+            <div class="egrid">
+              <div class="ecard" onclick="doExp('markdown')"><div class="eicon">📝</div><div class="elbl">Markdown</div><div class="esub">Full report with diffs</div></div>
+              <div class="ecard" onclick="doExp('json')"><div class="eicon">{ }</div><div class="elbl">JSON</div><div class="esub">Structured data</div></div>
+            </div>
+            <div class="nbox">⚠ <strong style="color:var(--amber)">Reminder:</strong> Exported reports are not security audits.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.47.0/min/vs/loader.min.js"></script>
+<script>
+// ── CONFIG ────────────────────────────────────────────────────────────────
+// Always point to the backend explicitly — works whether you open index.html
+// directly OR via http://localhost:8000
+const API = 'http://localhost:8000';
+
+// ── SAMPLES ───────────────────────────────────────────────────────────────
+const SAMPLES = {
+  py_bad:{lang:'python',code:`import sqlite3\n\ndef get_user(user_id):\n    conn = sqlite3.connect("app.db")\n    cur = conn.cursor()\n    query = "SELECT * FROM users WHERE id = " + str(user_id)\n    cur.execute(query)\n    result = cur.fetchone()\n    conn.close()\n    return result\n\ndef process_users(ids):\n    results = []\n    for i in range(0, len(ids)):\n        u = get_user(ids[i])\n        results.append(u)\n    return results\n\ndef check_admin(user):\n    if user['role'] == 'admin':\n        return True\n    else:\n        return False`},
+  py_ok:{lang:'python',code:`from typing import Optional\n\ndef fibonacci(n: int) -> list[int]:\n    if n <= 0:\n        return []\n    elif n == 1:\n        return [0]\n    sequence = [0, 1]\n    while len(sequence) < n:\n        sequence.append(sequence[-1] + sequence[-2])\n    return sequence\n\ndef find_max(nums: list[int]) -> Optional[int]:\n    if not nums:\n        return None\n    max_val = nums[0]\n    for n in nums:\n        if n > max_val:\n            max_val = n\n    return max_val`},
+  js_bad:{lang:'javascript',code:`async function fetchAllUsers() {\n  const users = await fetch('/api/users').then(r => r.json());\n  var results = [];\n  for (var i = 0; i < users.length; i++) {\n    const detail = await fetch('/api/users/' + users[i].id);\n    const data = await detail.json();\n    results.push(data);\n  }\n  return results;\n}\n\nfunction parseConfig(str) {\n  return eval('(' + str + ')');\n}\n\nconst SECRET = "hardcoded_secret_abc123";`},
+  go_ok:{lang:'go',code:`package main\n\nimport (\n\t"context"\n\t"fmt"\n\t"log"\n\t"time"\n)\n\ntype Config struct {\n\tHost    string\n\tPort    int\n\tTimeout time.Duration\n}\n\nfunc NewConfig(host string, port int) *Config {\n\treturn &Config{Host: host, Port: port, Timeout: 30 * time.Second}\n}\n\nfunc connect(ctx context.Context, cfg *Config) error {\n\tif cfg == nil {\n\t\treturn fmt.Errorf("config must not be nil")\n\t}\n\tlog.Printf("connecting to %s:%d", cfg.Host, cfg.Port)\n\treturn nil\n}`}
+};
+
+// ── STATE ─────────────────────────────────────────────────────────────────
+let eM = null, eF = null, curRev = null, activeF = 'all';
+
+// ── MONACO ────────────────────────────────────────────────────────────────
+// Disable web workers entirely — prevents the worker warning when running
+// from file:// or any context where workers are blocked.
+self.MonacoEnvironment = { getWorkerUrl: () => {
+  const blob = new Blob([''], {type:'application/javascript'});
+  return URL.createObjectURL(blob);
+}};
+require.config({paths:{vs:'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.47.0/min/vs'}});
+require(['vs/editor/editor.main'], () => {
+  monaco.editor.defineTheme('cl', {
+    base:'vs-dark', inherit:true,
+    rules:[
+      {token:'comment',foreground:'3e4560',fontStyle:'italic'},
+      {token:'keyword',foreground:'9b94ff'},
+      {token:'string',foreground:'7ec994'},
+      {token:'number',foreground:'f5a623'}
+    ],
+    colors:{
+      'editor.background':'#12141a','editor.foreground':'#dde1ee',
+      'editorLineNumber.foreground':'#2a2e42','editorLineNumber.activeForeground':'#6c63ff',
+      'editor.selectionBackground':'#3d387a','editorCursor.foreground':'#9b94ff',
+      'editor.lineHighlightBackground':'#191c24'
+    }
+  });
+  const cfg = {theme:'cl',fontSize:13,fontFamily:"'IBM Plex Mono',monospace",lineHeight:22,
+    minimap:{enabled:false},scrollBeyondLastLine:false,padding:{top:12,bottom:12},
+    automaticLayout:true,tabSize:4};
+  eM = monaco.editor.create(document.getElementById('em'), {...cfg, value:'', language:'python'});
+  eF = monaco.editor.create(document.getElementById('ef'), {...cfg, value:'', language:'python', readOnly:true});
+  eM.onDidChangeModelContent(updE);
+  updE();
+});
+
+function updE() {
+  if (!eM) return;
+  const n = eM.getModel().getLineCount();
+  const el = document.getElementById('einfo');
+  el.textContent = n + ' / 80 lines';
+  el.style.color = n > 80 ? 'var(--red)' : 'var(--muted)';
+}
+function ml(l) { return ({cpp:'cpp',javascript:'javascript',typescript:'typescript',python:'python',go:'go',rust:'rust',java:'java',sql:'sql'})[l]||'plaintext'; }
+
+// ── EDITOR TABS ───────────────────────────────────────────────────────────
+let aET = 'main';
+function swET(t) {
+  aET = t;
+  document.getElementById('et-main').classList.toggle('active', t==='main');
+  document.getElementById('et-fix').classList.toggle('active', t==='fix');
+  document.getElementById('em').style.display = t==='main' ? 'block' : 'none';
+  document.getElementById('ef').style.display = t==='fix' ? 'block' : 'none';
+  if (t==='fix' && eF) eF.layout();
+  if (t==='main' && eM) eM.layout();
+}
+
+// ── SAMPLES ───────────────────────────────────────────────────────────────
+function toggleDD() { document.getElementById('sdd').classList.toggle('open'); }
+document.addEventListener('click', e => { if (!document.getElementById('smenu').contains(e.target)) document.getElementById('sdd').classList.remove('open'); });
+function loadS(k) {
+  const s = SAMPLES[k]; if (!s || !eM) return;
+  document.getElementById('langSel').value = s.lang;
+  monaco.editor.setModelLanguage(eM.getModel(), ml(s.lang));
+  eM.setValue(s.code);
+  document.getElementById('sdd').classList.remove('open');
+  resetUI();
+}
+function clearAll() { if (eM) eM.setValue(''); resetUI(); }
+function resetUI() {
+  curRev = null;
+  document.getElementById('re').style.display = 'block'; document.getElementById('rr').style.display = 'none';
+  document.getElementById('de').style.display = 'block'; document.getElementById('dc').style.display = 'none';
+  document.getElementById('ee').style.display = 'block'; document.getElementById('ec').style.display = 'none';
+  document.getElementById('et-fix').style.display = 'none';
+  resetChat(); swET('main'); loadHistory();
+}
+
+// ── BACKEND CALLS ─────────────────────────────────────────────────────────
+async function apiFetch(path, opts = {}) {
+  const res = await fetch(API + path, {
+    headers: {'Content-Type': 'application/json'},
+    ...opts
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || err.error || `Server error ${res.status}`);
+  }
+  return res.json();
+}
+
+// ── REVIEW ────────────────────────────────────────────────────────────────
+async function runReview() {
+  if (!eM) return;
+  const code = eM.getValue().trim();
+  if (!code) { showToast('Paste some code first.', 'err'); return; }
+  const lang = document.getElementById('langSel').value;
+  if (code.split('\n').length > 80) { showToast('Max 80 lines.', 'err'); return; }
+
+  setBusy(true);
+  try {
+    const data = await apiFetch('/api/review', {
+      method: 'POST',
+      body: JSON.stringify({code, language: lang})
+    });
+    curRev = {
+      id: data.review_id,
+      code, language: lang,
+      result: data,
+      chat: []
+    };
+    renderRev(data, lang);
+    showToast('Review complete!');
+    loadHistory();
+  } catch(e) {
+    showToast(e.message, 'err');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function setBusy(on) {
+  document.getElementById('rvBtn').disabled = on;
+  document.getElementById('bspin').style.display = on ? 'inline-flex' : 'none';
+  document.getElementById('blbl').textContent = on ? 'Reviewing…' : '▶ Review';
+}
+
+// ── RENDER ────────────────────────────────────────────────────────────────
+function renderRev(r, lang) {
+  document.getElementById('re').style.display = 'none';
+  document.getElementById('rr').style.display = 'block';
+  const sc = r.score || 0;
+  const col = sc >= 8 ? 'var(--green)' : sc >= 5 ? 'var(--amber)' : 'var(--red)';
+  const sn = document.getElementById('sn'); sn.textContent = sc; sn.style.color = col;
+  document.getElementById('ss').textContent = r.summary || '';
+  const sb = document.getElementById('sb'); sb.style.width = (sc*10)+'%'; sb.style.background = col;
+  document.getElementById('pw').innerHTML = (r.positives||[]).map(p=>`<span class="pchip">✓ ${esc(p)}</span>`).join('');
+  renderIssues(r.issues || []);
+  renderSugs(r.suggestions || []);
+  renderDiff(r.issues || [], lang);
+  if (r.auto_fixed_code && eF) {
+    monaco.editor.setModelLanguage(eF.getModel(), ml(lang));
+    eF.setValue(r.auto_fixed_code);
+    document.getElementById('et-fix').style.display = 'flex';
+  }
+  document.getElementById('ee').style.display = 'none';
+  document.getElementById('ec').style.display = 'block';
+  swRT('review');
+}
+
+function renderIssues(issues) {
+  const fi = activeF === 'all' ? issues : issues.filter(i => i.severity === activeF || i.category === activeF);
+  const el = document.getElementById('il');
+  if (!fi.length) { el.innerHTML = `<div style="color:var(--muted);font-size:12px;text-align:center;padding:1rem">No issues match this filter.</div>`; return; }
+  el.innerHTML = fi.map((iss, i) => {
+    const sev = (iss.severity || 'low').toLowerCase();
+    const sc2 = sev === 'medium' ? 'med' : sev;
+    const lt = iss.line_start ? `<span class="tag tag-line">L${iss.line_start}${iss.line_end && iss.line_end !== iss.line_start ? '-'+iss.line_end : ''}</span>` : '';
+    let dh = '';
+    if (iss.original_code && iss.fixed_code) {
+      const b = b64e(iss.fixed_code);
+      dh = `<div class="dw dw-b"><div class="dlbl">⊖ original</div><div class="dcode">${esc(iss.original_code)}</div></div>
+            <div class="dw dw-a"><div class="dlbl"><span>⊕ fixed</span><button class="cpbtn" onclick="doCp(this,'${b}')">Copy</button></div><div class="dcode">${esc(iss.fixed_code)}</div></div>`;
+    }
+    return `<div class="icard"><div class="ihead" onclick="togI(${i})">
+      <div class="sdot sdot-${sev}"></div>
+      <div class="itxt">${esc(iss.title||'')}</div>
+      <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+        ${lt}<span class="tag tag-cat">${esc(iss.category||'')}</span>
+        <span class="tag tag-${sc2}">${sev}</span>
+        <span class="chev" id="chev${i}">▶</span>
+      </div>
+    </div>
+    <div class="ibody" id="ib${i}"><div class="idetail">${esc(iss.detail||'')}</div>${dh}</div></div>`;
+  }).join('');
+}
+
+function togI(i) {
+  const b = document.getElementById('ib'+i), c = document.getElementById('chev'+i);
+  const o = b.classList.toggle('open'); c.textContent = o ? '▼' : '▶';
+}
+
+function renderSugs(sugs) {
+  document.getElementById('sl2').innerHTML = sugs.map(s => {
+    let dh = '';
+    if (s.before && s.after) {
+      const b = b64e(s.after);
+      dh = `<div class="dw dw-b" style="margin-top:9px"><div class="dlbl">⊖ before</div><div class="dcode">${esc(s.before)}</div></div>
+            <div class="dw dw-a"><div class="dlbl"><span>⊕ after</span><button class="cpbtn" onclick="doCp(this,'${b}')">Copy</button></div><div class="dcode">${esc(s.after)}</div></div>`;
+    }
+    return `<div class="sgcard"><div class="sgtitle">→ ${esc(s.title||'')} <span class="tag tag-cat">${esc(s.category||'')}</span></div><div class="sgdetail">${esc(s.detail||'')}</div>${dh}</div>`;
+  }).join('');
+}
+
+function apF(f) {
+  activeF = f;
+  document.querySelectorAll('.fbtn').forEach(b => b.classList.toggle('active', b.dataset.f === f));
+  if (curRev) renderIssues(curRev.result.issues || []);
+}
+
+function renderDiff(issues, lang) {
+  const has = issues.some(i => i.original_code && i.fixed_code);
+  document.getElementById('de').style.display = has ? 'none' : 'block';
+  const c = document.getElementById('dc'); c.style.display = has ? 'block' : 'none';
+  c.innerHTML = issues.filter(i => i.original_code && i.fixed_code).map(iss => {
+    const b = b64e(iss.fixed_code);
+    return `<div style="margin-bottom:16px">
+      <div style="font-size:13px;font-weight:500;margin-bottom:7px;display:flex;align-items:center;gap:7px">${esc(iss.title||'')} <span class="tag tag-cat">${esc(iss.category||'')}</span></div>
+      <div class="dw dw-b"><div class="dlbl">⊖ original</div><div class="dcode">${esc(iss.original_code)}</div></div>
+      <div class="dw dw-a"><div class="dlbl"><span>⊕ fixed</span><button class="cpbtn" onclick="doCp(this,'${b}')">Copy</button></div><div class="dcode">${esc(iss.fixed_code)}</div></div>
+    </div>`;
+  }).join('');
+}
+
+// ── CHAT ──────────────────────────────────────────────────────────────────
+function resetChat() { document.getElementById('cmsgs').innerHTML = `<div class="cempty">💬 Ask follow-up questions.<br><br><em>"Why is line 4 an issue?" · "Show me the best fix."</em></div>`; }
+function ck(e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } }
+
+async function sendChat() {
+  if (!curRev) { showToast('Run a review first.', 'err'); return; }
+  const inp = document.getElementById('cinput');
+  const msg = inp.value.trim(); if (!msg) return;
+  inp.value = '';
+  const cms = document.getElementById('cmsgs');
+  const em = cms.querySelector('.cempty'); if (em) em.remove();
+  cms.innerHTML += `<div class="msg msg-u">${esc(msg)}</div>`;
+  const typ = document.createElement('div'); typ.className = 'msg msg-a';
+  typ.innerHTML = '<span class="tdot"></span><span class="tdot"></span><span class="tdot"></span>';
+  cms.appendChild(typ); cms.scrollTop = cms.scrollHeight;
+  document.getElementById('csend').disabled = true;
+  try {
+    const data = await apiFetch('/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({review_id: curRev.id, message: msg})
+    });
+    typ.innerHTML = mdR(data.reply);
+    curRev.chat.push({role:'user',content:msg},{role:'assistant',content:data.reply});
+  } catch(e) {
+    typ.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
+  } finally {
+    document.getElementById('csend').disabled = false;
+    cms.scrollTop = cms.scrollHeight;
+  }
+}
+
+function mdR(t) {
+  return esc(t)
+    .replace(/```[\w]*\n?([\s\S]*?)```/g, (_, c) => `<pre>${c.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>')}</pre>`)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\n/g, '<br>');
+}
+
+// ── HISTORY ───────────────────────────────────────────────────────────────
+async function loadHistory() {
+  try {
+    const items = await apiFetch('/api/history');
+    const el = document.getElementById('hlist');
+    if (!items.length) { el.innerHTML = '<div class="hempty">No reviews yet.<br>Paste code &amp; click Review.</div>'; return; }
+    el.innerHTML = items.map(h => {
+      const col = h.score >= 8 ? 'var(--green)' : h.score >= 5 ? 'var(--amber)' : 'var(--red)';
+      const act = curRev?.id === h.id ? 'active' : '';
+      const date = (h.created_at || '').slice(0, 10);
+      return `<div class="hitem ${act}" onclick="restRev('${h.id}')">
+        <div class="hrow"><span class="hlang">${h.language}</span><button class="hdel" onclick="delR(event,'${h.id}')">✕</button></div>
+        <div class="htitle">${esc(h.title || 'Untitled')}</div>
+        <div class="hscore" style="color:${col}">${h.score}/10</div>
+        <div class="hdate">${date}</div>
+      </div>`;
+    }).join('');
+  } catch {}
+}
+
+async function restRev(id) {
+  try {
+    const data = await apiFetch(`/api/review/${id}`);
+    curRev = {id: data.review_id, code: data.code, language: data.language, result: data, chat: data.chat_history || []};
+    document.getElementById('langSel').value = data.language;
+    if (eM) { monaco.editor.setModelLanguage(eM.getModel(), ml(data.language)); eM.setValue(data.code); }
+    renderRev(data, data.language);
+    const cms = document.getElementById('cmsgs'); cms.innerHTML = '';
+    if (data.chat_history?.length) {
+      data.chat_history.forEach(m => { cms.innerHTML += m.role === 'user' ? `<div class="msg msg-u">${esc(m.content)}</div>` : `<div class="msg msg-a">${mdR(m.content)}</div>`; });
+    } else resetChat();
+    loadHistory();
+  } catch(e) { showToast(e.message, 'err'); }
+}
+
+async function delR(e, id) {
+  e.stopPropagation();
+  try {
+    await apiFetch(`/api/review/${id}`, {method: 'DELETE'});
+    if (curRev?.id === id) resetUI();
+    loadHistory();
+  } catch {}
+}
+
+// ── EXPORT ────────────────────────────────────────────────────────────────
+function doExp(fmt) {
+  if (!curRev) return;
+  const url = API + `/api/export/${curRev.id}?format=${fmt}`;
+  const a = document.createElement('a'); a.href = url; a.download = '';
+  document.body.appendChild(a); a.click(); a.remove();
+  showToast('Downloading…');
+}
+
+// ── RIGHT TABS ────────────────────────────────────────────────────────────
+function swRT(t) {
+  document.querySelectorAll('.rtab').forEach(r => r.classList.toggle('active', r.dataset.t === t));
+  ['review','diff','chat','export'].forEach(n => {
+    const el = document.getElementById('tab-'+n);
+    if (n === 'chat') { el.style.display = n === t ? 'flex' : 'none'; el.style.flexDirection = 'column'; }
+    else el.style.display = n === t ? 'block' : 'none';
+    el.classList.toggle('active', n === t);
+  });
+}
+
+// ── UTILS ────────────────────────────────────────────────────────────────
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function b64e(s) { try { return btoa(unescape(encodeURIComponent(s))); } catch { return btoa(s); } }
+function doCp(btn, b) {
+  const text = decodeURIComponent(escape(atob(b)));
+  navigator.clipboard.writeText(text).then(() => {
+    btn.textContent = 'Copied!'; btn.classList.add('ok');
+    setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('ok'); }, 1800);
+  });
+}
+function showToast(msg, type) {
+  const t = document.getElementById('toast');
+  t.textContent = (type === 'err' ? '⚠ ' : '✓ ') + msg;
+  t.style.display = 'block';
+  t.style.borderColor = type === 'err' ? 'rgba(240,91,91,.3)' : 'rgba(67,217,142,.3)';
+  t.style.color = type === 'err' ? 'var(--red)' : 'var(--green)';
+  clearTimeout(t._t); t._t = setTimeout(() => t.style.display = 'none', 2800);
+}
+
+// ── INIT ──────────────────────────────────────────────────────────────────
+async function checkServer() {
+  try {
+    const r = await fetch(API + '/api/health', {signal: AbortSignal.timeout(3000)});
+    if (r.ok) {
+      document.getElementById('serverBanner').style.display = 'none';
+      return true;
+    }
+  } catch {}
+  const b = document.getElementById('serverBanner');
+  b.style.display = 'flex';
+  return false;
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  swRT('review');
+  swET('main');
+  const ok = await checkServer();
+  if (ok) loadHistory();
+});
+function swETab_init() { swET('main'); }
+</script>
+</body>
+</html>
